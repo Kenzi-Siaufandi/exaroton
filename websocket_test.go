@@ -555,9 +555,9 @@ func TestWSManagementError(t *testing.T) {
 		t.Fatal("expected management error")
 	}
 
-	var wsErr *wsError
+	var wsErr *WebSocketError
 	if !errors.As(err, &wsErr) {
-		t.Fatalf("expected *wsError, got %T: %v", err, err)
+		t.Fatalf("expected *WebSocketError, got %T: %v", err, err)
 	}
 	if wsErr.Code != 42 || wsErr.Message != "denied" {
 		t.Fatalf("management error = %+v", wsErr)

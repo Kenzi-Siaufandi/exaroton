@@ -296,7 +296,7 @@ const maxLogLineSize = 10 * 1024 * 1024
 
 // Lines splits log content into lines.
 func (l *Logs) Lines() []string {
-	if l.Content == "" {
+	if l == nil || l.Content == "" {
 		return []string{}
 	}
 
@@ -474,26 +474,22 @@ func (s *ServerRef) ExecuteCommand(ctx context.Context, command string) error {
 	return s.client.sendActionRequest(ctx, http.MethodPost, path, &Command{Command: command})
 }
 
-// ExtendTime holds extra startup wait time in seconds.
+// ExtendTime holds extra server stop timer time in seconds.
 type ExtendTime struct {
 	// In seconds
 	Time int `json:"time"`
 }
 
-// ExtendWait extends the startup wait time.
+// ExtendWait extends the server stop timer by a positive number of seconds.
 func (s *ServerRef) ExtendWait(ctx context.Context, seconds int) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/extend-time", url.PathEscape(s.serverID))
-	var resp RawResponse[ExtendTime]
-
-	err := s.client.sendRequest(ctx, http.MethodPost, path, &ExtendTime{Time: seconds}, &resp)
-	if err != nil {
-		return err
+	if seconds <= 0 {
+		return fmt.Errorf("invalid extension time: seconds must be positive")
 	}
-
-	return nil
+	path := fmt.Sprintf("servers/%s/extend-time", url.PathEscape(s.serverID))
+	return s.client.sendActionRequest(ctx, http.MethodPost, path, &ExtendTime{Time: seconds})
 }
 
 // PlayerListRef is a bound reference to one server player list.
@@ -786,6 +782,12 @@ func (r *FileResponse) getIndentationFromBytes(line []byte) []byte {
 
 // PrintWithLineNumbers writes the file with line numbers for debugging.
 func (r *FileResponse) PrintWithLineNumbers(w io.Writer) error {
+	if r == nil {
+		return fmt.Errorf("file response is nil")
+	}
+	if w == nil {
+		return fmt.Errorf("writer is nil")
+	}
 	scanner := bufio.NewScanner(bytes.NewReader(r.Raw))
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLogLineSize)
 	lineNum := 1
@@ -855,6 +857,9 @@ func (f *FileRef) UpdateConfig(ctx context.Context, config map[string]string) ([
 func (f *FileRef) UpdateConfigValues(ctx context.Context, config map[string]any) ([]Config, error) {
 	if err := f.validate(); err != nil {
 		return nil, err
+	}
+	if len(config) == 0 {
+		return nil, fmt.Errorf("config update must not be empty")
 	}
 	path := fmt.Sprintf("servers/%s/files/config/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 

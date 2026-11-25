@@ -72,7 +72,10 @@ type Option func(*Client) error
 
 // WithHTTPClient sets a custom HTTP client for REST calls. Its Timeout
 // applies to JSON calls; file downloads (Read) use the request context
-// deadline instead so large files are not cut off.
+// deadline instead so large files are not cut off. WebSocket handshakes share
+// proxy, plain-connection dial and TLS settings when Transport is an
+// *http.Transport (or nil), using HTTP/1.1 for the upgrade. Custom DialTLS and
+// DialTLSContext hooks and other RoundTrippers apply only to REST requests.
 func WithHTTPClient(client *http.Client) Option {
 	return func(c *Client) error {
 		if client == nil {
@@ -323,8 +326,8 @@ func (c *Client) sendEmptyRequest(ctx context.Context, method string, path strin
 		return parseApiError(resp, raw)
 	}
 
-	// PUT/DELETE file endpoints return EmptyResponse JSON. Validate success
-	// leniently: empty body is OK, non-JSON body is OK (forward compat).
+	// PUT/DELETE file endpoints return EmptyResponse JSON. An empty body is
+	// accepted, but a non-empty body must be a valid success envelope.
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
@@ -334,7 +337,7 @@ func (c *Client) sendEmptyRequest(ctx context.Context, method string, path strin
 	}
 	var env RawResponse[json.RawMessage]
 	if err := json.Unmarshal(data, &env); err != nil {
-		return nil
+		return fmt.Errorf("failed to decode response: %w", err)
 	}
 	if !env.Success {
 		if env.Error != nil && *env.Error != "" {

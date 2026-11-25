@@ -351,6 +351,15 @@ func sendManagement[T any](s *Session, ctx context.Context, method ManagementReq
 	return out, nil
 }
 
+// sliceParams represents a single array argument, including when the caller
+// passes a nil slice. JSON null is not an array in the management protocol.
+func sliceParams[T any](values []T) []any {
+	if values == nil {
+		values = []T{}
+	}
+	return []any{values}
+}
+
 // GetAllowlist returns the allowlist.
 func (s *Session) GetAllowlist(ctx context.Context) ([]Player, error) {
 	return sendManagement[[]Player](s, ctx, MethodAllowlistGet, []any{})
@@ -358,17 +367,17 @@ func (s *Session) GetAllowlist(ctx context.Context) ([]Player, error) {
 
 // SetAllowlist replaces the allowlist and returns the updated list.
 func (s *Session) SetAllowlist(ctx context.Context, players []Player) ([]Player, error) {
-	return sendManagement[[]Player](s, ctx, MethodAllowlistSet, []any{players})
+	return sendManagement[[]Player](s, ctx, MethodAllowlistSet, sliceParams(players))
 }
 
 // AddAllowlist adds players to the allowlist and returns the updated list.
 func (s *Session) AddAllowlist(ctx context.Context, players []Player) ([]Player, error) {
-	return sendManagement[[]Player](s, ctx, MethodAllowlistAdd, []any{players})
+	return sendManagement[[]Player](s, ctx, MethodAllowlistAdd, sliceParams(players))
 }
 
 // RemoveAllowlist removes players from the allowlist and returns the updated list.
 func (s *Session) RemoveAllowlist(ctx context.Context, players []Player) ([]Player, error) {
-	return sendManagement[[]Player](s, ctx, MethodAllowlistRemove, []any{players})
+	return sendManagement[[]Player](s, ctx, MethodAllowlistRemove, sliceParams(players))
 }
 
 // ClearAllowlist clears all players in the allowlist and returns the updated list.
@@ -383,17 +392,17 @@ func (s *Session) GetBans(ctx context.Context) ([]UserBan, error) {
 
 // SetBans replaces the ban list and returns the updated list.
 func (s *Session) SetBans(ctx context.Context, bans []UserBan) ([]UserBan, error) {
-	return sendManagement[[]UserBan](s, ctx, MethodBansSet, []any{bans})
+	return sendManagement[[]UserBan](s, ctx, MethodBansSet, sliceParams(bans))
 }
 
 // AddBans adds players to the ban list and returns the updated list.
 func (s *Session) AddBans(ctx context.Context, bans []UserBan) ([]UserBan, error) {
-	return sendManagement[[]UserBan](s, ctx, MethodBansAdd, []any{bans})
+	return sendManagement[[]UserBan](s, ctx, MethodBansAdd, sliceParams(bans))
 }
 
 // RemoveBans removes players from the ban list and returns the updated list.
 func (s *Session) RemoveBans(ctx context.Context, players []Player) ([]UserBan, error) {
-	return sendManagement[[]UserBan](s, ctx, MethodBansRemove, []any{players})
+	return sendManagement[[]UserBan](s, ctx, MethodBansRemove, sliceParams(players))
 }
 
 // ClearBans clears all players in the ban list and returns the updated list.
@@ -408,17 +417,17 @@ func (s *Session) GetIPBans(ctx context.Context) ([]IPBan, error) {
 
 // SetIPBans replaces the IP ban list and returns the updated list.
 func (s *Session) SetIPBans(ctx context.Context, bans []IPBan) ([]IPBan, error) {
-	return sendManagement[[]IPBan](s, ctx, MethodIPBansSet, []any{bans})
+	return sendManagement[[]IPBan](s, ctx, MethodIPBansSet, sliceParams(bans))
 }
 
 // AddIPBans adds IPs to the ban list and returns the updated list.
 func (s *Session) AddIPBans(ctx context.Context, bans []IncomingIPBan) ([]IPBan, error) {
-	return sendManagement[[]IPBan](s, ctx, MethodIPBansAdd, []any{bans})
+	return sendManagement[[]IPBan](s, ctx, MethodIPBansAdd, sliceParams(bans))
 }
 
 // RemoveIPBans removes IPs from the ban list and returns the updated list.
 func (s *Session) RemoveIPBans(ctx context.Context, ips []string) ([]IPBan, error) {
-	return sendManagement[[]IPBan](s, ctx, MethodIPBansRemove, []any{ips})
+	return sendManagement[[]IPBan](s, ctx, MethodIPBansRemove, sliceParams(ips))
 }
 
 // ClearIPBans clears all IPs in the ban list and returns the updated list.
@@ -433,7 +442,7 @@ func (s *Session) GetPlayers(ctx context.Context) ([]Player, error) {
 
 // KickPlayers kicks players and returns the kicked players.
 func (s *Session) KickPlayers(ctx context.Context, kicks []KickPlayer) ([]Player, error) {
-	return sendManagement[[]Player](s, ctx, MethodPlayersKick, []any{kicks})
+	return sendManagement[[]Player](s, ctx, MethodPlayersKick, sliceParams(kicks))
 }
 
 // GetOperators returns all oped players.
@@ -443,17 +452,17 @@ func (s *Session) GetOperators(ctx context.Context) ([]Operator, error) {
 
 // SetOperators replaces the operator list and returns the updated list.
 func (s *Session) SetOperators(ctx context.Context, ops []Operator) ([]Operator, error) {
-	return sendManagement[[]Operator](s, ctx, MethodOperatorsSet, []any{ops})
+	return sendManagement[[]Operator](s, ctx, MethodOperatorsSet, sliceParams(ops))
 }
 
 // AddOperators adds operators and returns the updated list.
 func (s *Session) AddOperators(ctx context.Context, ops []Operator) ([]Operator, error) {
-	return sendManagement[[]Operator](s, ctx, MethodOperatorsAdd, []any{ops})
+	return sendManagement[[]Operator](s, ctx, MethodOperatorsAdd, sliceParams(ops))
 }
 
 // RemoveOperators removes operators and returns the updated list.
 func (s *Session) RemoveOperators(ctx context.Context, players []Player) ([]Operator, error) {
-	return sendManagement[[]Operator](s, ctx, MethodOperatorsRemove, []any{players})
+	return sendManagement[[]Operator](s, ctx, MethodOperatorsRemove, sliceParams(players))
 }
 
 // ClearOperators clears all operators and returns the updated list.
@@ -722,6 +731,8 @@ func (s *Session) SendManagementRequest(ctx context.Context, method ManagementRe
 }
 
 func (s *Session) sendRequestAndWait(ctx context.Context, method ManagementRequest, params any) (json.RawMessage, error) {
+	ctx, cancel := s.withSendTimeout(ctx)
+	defer cancel()
 	id := nextManagementID()
 	if params == nil {
 		params = []any{}
@@ -767,7 +778,7 @@ func (s *Session) sendRequestAndWait(ctx context.Context, method ManagementReque
 	select {
 	case response := <-respChan:
 		var errResp struct {
-			Error *wsError `json:"error"`
+			Error *WebSocketError `json:"error"`
 		}
 
 		if err := json.Unmarshal(response.Data, &errResp); err == nil && errResp.Error != nil {

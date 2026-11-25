@@ -2,6 +2,7 @@ package exaroton
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -32,6 +33,7 @@ const (
 // If a consumer falls behind, messages are dropped (drop-on-full) rather than
 // blocking the read loop. There is no automatic reconnect: when the connection
 // closes, channels are closed and the caller must call OpenWebSocket again.
+// Session owns the channels: callers must not close or replace them.
 type Session struct {
 	conn *websocket.Conn
 
@@ -46,7 +48,7 @@ type Session struct {
 
 	done      chan struct{}
 	closeOnce sync.Once
-	writeMu   sync.Mutex
+	writeGate chan struct{} // A single writer; acquisition can be cancelled.
 
 	// pingWG tracks pingLoop so listen can wait for it before closing
 	// channels.
@@ -59,12 +61,13 @@ type Session struct {
 	readyChan chan struct{}
 	readyOnce sync.Once
 
-	// sendTimeout bounds Send when the caller's context carries no deadline.
+	// sendTimeout bounds Send and the full management request/response cycle
+	// when the caller's context carries no deadline.
 	sendTimeout time.Duration
 
 	// Do not touch this without locking the mutex
-	streamMu      sync.RWMutex
-	streamStarted map[string]chan struct{}
+	streamMu sync.Mutex
+	streams  map[string]*wsStreamState
 
 	// Do not touch this without locking the mutex
 	pendingMu       sync.Mutex
@@ -79,19 +82,31 @@ type Session struct {
 	versionOK bool
 }
 
+// wsStreamState preserves waiting channels across stop/start cycles. A local
+// stop suppresses late started acknowledgements until the next start request.
+type wsStreamState struct {
+	ready   chan struct{}
+	stopped bool
+}
+
 type wsEnvelope struct {
 	Stream string          `json:"stream"`
 	Type   string          `json:"type"`
 	Data   json.RawMessage `json:"data,omitempty"`
 }
 
-type wsError struct {
+// WebSocketError is an API error returned by a WebSocket management request.
+// Use errors.As to inspect Code and Message.
+type WebSocketError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
 
-func (e *wsError) Error() string {
-	return fmt.Sprintf("api error: %s", e.Message)
+func (e *WebSocketError) Error() string {
+	if e == nil {
+		return "websocket error: <nil>"
+	}
+	return fmt.Sprintf("websocket error (%d): %s", e.Code, e.Message)
 }
 
 type wsTickPayload struct {
@@ -116,13 +131,18 @@ func (s *ServerRef) OpenWebSocket(ctx context.Context) (*Session, error) {
 	headers.Add("Authorization", "Bearer "+s.client.token)
 	headers.Add("User-Agent", s.client.userAgentOrDefault())
 
-	conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, headers)
+	dialer := s.client.websocketDialer()
+	conn, _, err := dialer.DialContext(ctx, wsURL, headers)
 	if err != nil {
 		return nil, err
 	}
 
 	conn.SetReadLimit(wsReadLimit)
-	_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	if err := conn.SetReadDeadline(time.Now().Add(wsPongWait)); err != nil {
+		// No session goroutines exist yet; close the unusable connection here.
+		_ = conn.Close()
+		return nil, fmt.Errorf("set websocket read deadline: %w", err)
+	}
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(wsPongWait))
 	})
@@ -139,8 +159,9 @@ func (s *ServerRef) OpenWebSocket(ctx context.Context) (*Session, error) {
 		ErrorChan:              make(chan error, 10),
 		done:                   make(chan struct{}),
 		readyChan:              make(chan struct{}),
+		writeGate:              make(chan struct{}, 1),
 		sendTimeout:            defaultSendTimeout,
-		streamStarted:          make(map[string]chan struct{}),
+		streams:                make(map[string]*wsStreamState),
 		pendingRequests:        make(map[string]chan *ManagementResponse),
 		server:                 s,
 	}
@@ -153,6 +174,36 @@ func (s *ServerRef) OpenWebSocket(ctx context.Context) (*Session, error) {
 	}()
 
 	return session, nil
+}
+
+// websocketDialer shares the connection settings that have equivalents in
+// Gorilla. Arbitrary RoundTrippers cannot execute an upgraded connection and
+// are intentionally not invoked. Never mutate DefaultDialer or the transport.
+func (c *Client) websocketDialer() websocket.Dialer {
+	dialer := *websocket.DefaultDialer
+	transport := c.httpClient.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	if t, ok := transport.(*http.Transport); ok && t != nil {
+		dialer.Proxy = t.Proxy
+		dialer.NetDialContext = t.DialContext
+		dialer.NetDial = t.Dial
+		// Gorilla performs its own TLS handshake, including through proxies.
+		// Transport's already-TLS dial hooks cannot safely be reused here.
+		dialer.NetDialTLSContext = nil
+		if t.TLSClientConfig != nil {
+			dialer.TLSClientConfig = t.TLSClientConfig.Clone()
+		} else {
+			dialer.TLSClientConfig = &tls.Config{}
+		}
+		// The upgrade is HTTP/1.1 even when REST has configured HTTP/2 ALPN.
+		dialer.TLSClientConfig.NextProtos = []string{"http/1.1"}
+		if t.TLSHandshakeTimeout > 0 {
+			dialer.HandshakeTimeout = t.TLSHandshakeTimeout
+		}
+	}
+	return dialer
 }
 
 // websocketURL derives the websocket endpoint from the client's baseURL,
@@ -277,10 +328,7 @@ func parseMinecraftVersion(v string) (major, minor, patch int, ok bool) {
 
 func (s *Session) listen() {
 	defer func() {
-		s.closeOnce.Do(func() {
-			close(s.done)
-		})
-		s.conn.Close()
+		_ = s.shutdown(false)
 		// pingLoop may still call sendError; wait for it to exit before
 		// closing the channels.
 		s.pingWG.Wait()
@@ -306,7 +354,10 @@ func (s *Session) listen() {
 			}
 			return
 		}
-		_ = s.conn.SetReadDeadline(time.Now().Add(wsPongWait))
+		if err := s.conn.SetReadDeadline(time.Now().Add(wsPongWait)); err != nil {
+			s.sendError(fmt.Errorf("set websocket read deadline: %w", err))
+			return
+		}
 
 		s.routeMessage(msg)
 	}
@@ -320,16 +371,28 @@ func (s *Session) pingLoop() {
 		case <-s.done:
 			return
 		case <-ticker.C:
-			s.writeMu.Lock()
-			_ = s.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
-			err := s.conn.WriteMessage(websocket.PingMessage, nil)
-			s.writeMu.Unlock()
-			if err != nil {
-				s.sendError(err)
+			if err := s.sendPing(); err != nil {
 				return
 			}
 		}
 	}
+}
+
+func (s *Session) sendPing() error {
+	select {
+	case <-s.done:
+		return fmt.Errorf("session closed")
+	default:
+	}
+	// Control writes bypass the application writer gate. Gorilla's internal
+	// writer lock and the network write are both bounded by this deadline.
+	err := s.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(wsWriteWait))
+	if err != nil {
+		s.sendError(err)
+		// shutdown does not wait for pingWG; it is safe in pingLoop itself.
+		_ = s.shutdown(false)
+	}
+	return err
 }
 
 func (s *Session) closeChannels() {
@@ -340,21 +403,40 @@ func (s *Session) closeChannels() {
 	}
 	s.channelsClosed = true
 
-	// Called from listen() exit; routeMessage (same goroutine) sends no more
-	// after this. Each close is guarded so one nil channel or double-close
-	// cannot skip the rest.
-	safeClose := func(closeFn func()) {
-		defer func() { _ = recover() }()
-		closeFn()
+	// Only listen closes these channels. The guard above prevents repeat
+	// cleanup; nil checks also support partially initialized internal sessions.
+	if s.StatusChan != nil {
+		close(s.StatusChan)
 	}
-	safeClose(func() { close(s.StatusChan) })
-	safeClose(func() { close(s.ConsoleChan) })
-	safeClose(func() { close(s.TickChan) })
-	safeClose(func() { close(s.StatsChan) })
-	safeClose(func() { close(s.HeapChan) })
-	safeClose(func() { close(s.ManagementResponseChan) })
-	safeClose(func() { close(s.ManagementNotifyChan) })
-	safeClose(func() { close(s.ErrorChan) })
+	if s.ConsoleChan != nil {
+		close(s.ConsoleChan)
+	}
+	if s.TickChan != nil {
+		close(s.TickChan)
+	}
+	if s.StatsChan != nil {
+		close(s.StatsChan)
+	}
+	if s.HeapChan != nil {
+		close(s.HeapChan)
+	}
+	if s.ManagementResponseChan != nil {
+		close(s.ManagementResponseChan)
+	}
+	if s.ManagementNotifyChan != nil {
+		close(s.ManagementNotifyChan)
+	}
+	if s.ErrorChan != nil {
+		close(s.ErrorChan)
+	}
+}
+
+func (s *Session) decodeMessage(msg wsEnvelope, target any) bool {
+	if err := json.Unmarshal(msg.Data, target); err != nil {
+		s.sendError(fmt.Errorf("decode %s %s payload: %w", msg.Stream, msg.Type, err))
+		return false
+	}
+	return true
 }
 
 func (s *Session) routeMessage(msg wsEnvelope) {
@@ -366,30 +448,30 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 		return
 	case "started":
 		s.streamMu.Lock()
-		if s.streamStarted == nil {
-			s.streamStarted = make(map[string]chan struct{})
-		}
-
-		if ch, ok := s.streamStarted[msg.Stream]; ok {
+		state := s.streamStateLocked(msg.Stream)
+		if !state.stopped {
 			select {
-			case <-ch:
+			case <-state.ready:
 			default:
-				close(ch)
+				close(state.ready)
 			}
-		} else {
-			// We received "started" before anyone called WaitForStream.
-			// Create a channel and immediately close it so future waiters don't block.
-			ch := make(chan struct{})
-			close(ch)
-			s.streamStarted[msg.Stream] = ch
 		}
 		s.streamMu.Unlock()
+		return
 	case "connected", "keep-alive":
 		return
 	case "disconnected":
 		reason := string(msg.Data)
 		s.sendError(fmt.Errorf("connection disconnected: %s", reason))
-		s.Close()
+		_ = s.shutdown(false)
+		return
+	case "stopped":
+		s.markStreamStopped(msg.Stream)
+		return
+	case "error":
+		// Not specified by the public stream protocol. Surface the raw payload
+		// rather than guessing that it shares the management error schema.
+		s.sendError(fmt.Errorf("websocket %s error: %s", msg.Stream, msg.Data))
 		return
 	}
 
@@ -397,7 +479,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 	case "status":
 		if msg.Type == "status" {
 			var server Server
-			if json.Unmarshal(msg.Data, &server) == nil {
+			if s.decodeMessage(msg, &server) {
 				select {
 				case s.StatusChan <- &server:
 				default:
@@ -408,7 +490,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 	case "console":
 		if msg.Type == "line" {
 			var line string
-			if json.Unmarshal(msg.Data, &line) == nil {
+			if s.decodeMessage(msg, &line) {
 
 				select {
 				case s.ConsoleChan <- line:
@@ -420,7 +502,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 	case "tick":
 		if msg.Type == "tick" {
 			var tick wsTickPayload
-			if json.Unmarshal(msg.Data, &tick) == nil {
+			if s.decodeMessage(msg, &tick) {
 				select {
 				case s.TickChan <- tick.Tick:
 				default:
@@ -431,7 +513,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 	case "stats":
 		if msg.Type == "stats" {
 			var stats Stats
-			if json.Unmarshal(msg.Data, &stats) == nil {
+			if s.decodeMessage(msg, &stats) {
 				select {
 				case s.StatsChan <- &stats:
 				default:
@@ -444,7 +526,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 			return
 		}
 		var heap wsHeapPayload
-		if json.Unmarshal(msg.Data, &heap) == nil {
+		if s.decodeMessage(msg, &heap) {
 			select {
 			case s.HeapChan <- heap.Usage:
 			default:
@@ -454,7 +536,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 		switch msg.Type {
 		case "response":
 			var response ManagementResponse
-			if json.Unmarshal(msg.Data, &response) != nil {
+			if !s.decodeMessage(msg, &response) {
 				return
 			}
 
@@ -475,7 +557,7 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 			}
 		case "notification":
 			var notification ManagementNotification
-			if json.Unmarshal(msg.Data, &notification) == nil {
+			if s.decodeMessage(msg, &notification) {
 				select {
 				case s.ManagementNotifyChan <- &notification:
 				default:
@@ -485,39 +567,37 @@ func (s *Session) routeMessage(msg wsEnvelope) {
 	}
 }
 
+// streamStateLocked returns the shared state; the caller must hold streamMu.
+func (s *Session) streamStateLocked(name string) *wsStreamState {
+	if s.streams == nil {
+		s.streams = make(map[string]*wsStreamState)
+	}
+	state := s.streams[name]
+	if state == nil {
+		state = &wsStreamState{ready: make(chan struct{})}
+		s.streams[name] = state
+	}
+	return state
+}
+
 func (s *Session) markStreamStopped(streamName string) {
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
 
-	if s.streamStarted != nil {
-		delete(s.streamStarted, streamName)
+	state := s.streamStateLocked(streamName)
+	state.stopped = true
+	// Preserve an unstarted channel: waiters may already hold it.
+	select {
+	case <-state.ready:
+		state.ready = make(chan struct{})
+	default:
 	}
 }
 
 func (s *Session) waitForStream(ctx context.Context, channel string) error {
-	// RLock allows multiple goroutines to check status simultaneously.
-	s.streamMu.RLock()
-	var ch chan struct{}
-	var ok bool
-	if s.streamStarted != nil {
-		ch, ok = s.streamStarted[channel]
-	}
-	s.streamMu.RUnlock() // Release read lock immediately
-
-	// If the channel doesn't exist yet, we need to acquire a WRITE lock to create it.
-	if !ok {
-		s.streamMu.Lock()
-		// Re-check inside the lock in case someone else created it while we were waiting for the lock
-		if s.streamStarted == nil {
-			s.streamStarted = make(map[string]chan struct{})
-		}
-
-		if ch, ok = s.streamStarted[channel]; !ok {
-			ch = make(chan struct{})
-			s.streamStarted[channel] = ch
-		}
-		s.streamMu.Unlock()
-	}
+	s.streamMu.Lock()
+	ch := s.streamStateLocked(channel).ready
+	s.streamMu.Unlock()
 
 	select {
 	case <-ch:
@@ -529,18 +609,25 @@ func (s *Session) waitForStream(ctx context.Context, channel string) error {
 	}
 }
 
+func (s *Session) withSendTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return ctx, func() {}
+	}
+	timeout := s.sendTimeout
+	if timeout <= 0 {
+		timeout = defaultSendTimeout
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
 // Send writes a message after the ready signal. Management requests wait for their stream; writes have a deadline.
 // When ctx carries no deadline, a session-level timeout (30s by default)
 // applies so the ready/stream waits cannot block forever.
 func (s *Session) Send(ctx context.Context, v any) error {
-	if _, ok := ctx.Deadline(); !ok {
-		timeout := s.sendTimeout
-		if timeout <= 0 {
-			timeout = defaultSendTimeout
-		}
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
+	ctx, cancel := s.withSendTimeout(ctx)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("cannot send message: %w", err)
 	}
 
 	// Fast-fail on a closed session: when done and readyChan are both closed,
@@ -559,33 +646,90 @@ func (s *Session) Send(ctx context.Context, v any) error {
 		return fmt.Errorf("cannot send message: %w", ctx.Err())
 	}
 
-	if env, ok := v.(wsEnvelope); ok && env.Stream != "" {
-		if env.Type != "start" && env.Type != "stop" {
+	env, isEnvelope := v.(wsEnvelope)
+	needsStream := isEnvelope && env.Stream != "" && env.Type != "start" && env.Type != "stop"
+	for {
+		if needsStream {
 			if err := s.waitForStream(ctx, env.Stream); err != nil {
 				return err
 			}
 		}
+		select {
+		case s.writeGate <- struct{}{}:
+		case <-ctx.Done():
+			return fmt.Errorf("cannot send message: %w", ctx.Err())
+		case <-s.done:
+			return fmt.Errorf("cannot send message: session is closed")
+		}
+		if needsStream {
+			// A stop may have overtaken us while we waited for the writer.
+			// Release the writer before waiting again so a start can proceed.
+			s.streamMu.Lock()
+			state := s.streamStateLocked(env.Stream)
+			ready := false
+			select {
+			case <-state.ready:
+				ready = !state.stopped
+			default:
+			}
+			s.streamMu.Unlock()
+			if !ready {
+				<-s.writeGate
+				continue
+			}
+		}
+		break
 	}
+	defer func() { <-s.writeGate }()
 
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("cannot send message: %w", err)
+	}
 	select {
 	case <-s.done:
-		return fmt.Errorf("cannot send message: session is closed (the server might be offline)")
+		return fmt.Errorf("cannot send message: session is closed")
 	default:
 	}
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	// Close closes done before taking writeMu and sending the close frame;
-	// re-check under the lock so no frame is written after Close.
+	// Marshal before changing stream state: an encoding failure sends nothing
+	// and must not invalidate an otherwise healthy subscription.
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("cannot send message: %w", err)
+	}
 	select {
 	case <-s.done:
-		return fmt.Errorf("cannot send message: session is closed (the server might be offline)")
+		return fmt.Errorf("cannot send message: session is closed")
 	default:
 	}
-
-	_ = s.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
-	return s.conn.WriteJSON(v)
+	deadline := time.Now().Add(wsWriteWait)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := s.conn.SetWriteDeadline(deadline); err != nil {
+		return fmt.Errorf("set websocket write deadline: %w", err)
+	}
+	if isEnvelope && env.Stream != "" {
+		switch env.Type {
+		case "stop":
+			// Serialize local starts/stops with the writer, but never hold the
+			// state mutex across I/O. Late started events are ignored until start.
+			s.markStreamStopped(env.Stream)
+		case "start":
+			s.streamMu.Lock()
+			s.streamStateLocked(env.Stream).stopped = false
+			s.streamMu.Unlock()
+		}
+	}
+	if err := s.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		// A failed frame write leaves Gorilla's connection unusable. Closing
+		// also releases all stream/request waiters; no state rollback is safe.
+		_ = s.shutdown(false)
+		return err
+	}
+	return nil
 }
 
 func (s *Session) sendError(err error) {
@@ -605,19 +749,31 @@ func (s *Session) sendError(err error) {
 	}
 }
 
-// Close shuts the session down, sends a close frame, and closes all channels. It is idempotent.
+// Close shuts the session down. It attempts a close control frame for at most
+// 100ms, then closes the socket; listen closes the session channels. It is
+// idempotent and never waits for the application writer gate.
 func (s *Session) Close() error {
-	var closeErr error
+	return s.shutdown(true)
+}
+
+func (s *Session) shutdown(graceful bool) error {
+	first := false
+	// Keep the Once callback non-blocking: listen and failed keepalives must
+	// be able to close the socket even while Close attempts its control frame.
 	s.closeOnce.Do(func() {
 		close(s.done)
-		s.writeMu.Lock()
-		defer s.writeMu.Unlock()
-		_ = s.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if err := s.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")); err != nil {
-			closeErr = err
-		}
-		// Unblock ReadJSON so listen() can exit and close channels.
-		_ = s.conn.Close()
+		first = true
 	})
-	return closeErr
+	if graceful && !first {
+		return nil
+	}
+	if graceful {
+		defer s.conn.Close()
+		// WriteControl is safe alongside a data writer. Its deadline also
+		// bounds waiting for Gorilla's internal writer lock.
+		return s.conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+			time.Now().Add(100*time.Millisecond))
+	}
+	return s.conn.Close()
 }

@@ -21,8 +21,6 @@ func (s *Session) SubscribeConsole(ctx context.Context, tail int) error {
 
 // UnsubscribeConsole stops the console stream.
 func (s *Session) UnsubscribeConsole(ctx context.Context) error {
-	s.markStreamStopped("console")
-
 	return s.Send(ctx, wsEnvelope{
 		Stream: "console",
 		Type:   "stop",
@@ -59,8 +57,6 @@ func (s *Session) SubscribeTick(ctx context.Context) error {
 
 // UnsubscribeTick stops the tick stream.
 func (s *Session) UnsubscribeTick(ctx context.Context) error {
-	s.markStreamStopped("tick")
-
 	return s.Send(ctx, wsEnvelope{
 		Stream: "tick",
 		Type:   "stop",
@@ -77,7 +73,6 @@ func (s *Session) SubscribeStats(ctx context.Context) error {
 
 // UnsubscribeStats stops the stats stream.
 func (s *Session) UnsubscribeStats(ctx context.Context) error {
-	s.markStreamStopped("stats")
 	return s.Send(ctx, wsEnvelope{
 		Stream: "stats",
 		Type:   "stop",
@@ -94,7 +89,6 @@ func (s *Session) SubscribeHeap(ctx context.Context) error {
 
 // UnsubscribeHeap stops the heap stream.
 func (s *Session) UnsubscribeHeap(ctx context.Context) error {
-	s.markStreamStopped("heap")
 	return s.Send(ctx, wsEnvelope{
 		Stream: "heap",
 		Type:   "stop",
@@ -119,7 +113,6 @@ func (s *Session) SubscribeManagement(ctx context.Context) error {
 
 // UnsubscribeManagement stops the management stream.
 func (s *Session) UnsubscribeManagement(ctx context.Context) error {
-	s.markStreamStopped("management")
 	return s.Send(ctx, wsEnvelope{
 		Stream: "management",
 		Type:   "stop",
