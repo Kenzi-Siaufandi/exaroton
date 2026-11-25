@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -117,6 +119,57 @@ func TestSendAppliesDefaultTimeout(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("Send blocked for %v", elapsed)
+	}
+}
+
+func TestSendClosedSession(t *testing.T) {
+	s := &Session{
+		done:        make(chan struct{}),
+		readyChan:   make(chan struct{}),
+		sendTimeout: time.Second,
+	}
+	close(s.readyChan)
+	close(s.done)
+
+	for i := 0; i < 100; i++ {
+		err := s.Send(context.Background(), "hello")
+		if err == nil || !strings.Contains(err.Error(), "session is closed") {
+			t.Fatalf("Send on closed session = %v", err)
+		}
+	}
+}
+
+func TestSendErrorAfterCloseChannels(t *testing.T) {
+	s := &Session{
+		done:      make(chan struct{}),
+		ErrorChan: make(chan error, 1),
+	}
+	s.closeChannels()
+	s.sendError(errors.New("boom"))
+
+	if _, ok := <-s.ErrorChan; ok {
+		t.Fatal("sendError wrote to a closed ErrorChan")
+	}
+}
+
+func TestSendErrorCloseChannelsRace(t *testing.T) {
+	for i := 0; i < 100; i++ {
+		s := &Session{
+			done:      make(chan struct{}),
+			ErrorChan: make(chan error, 1),
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			s.sendError(errors.New("boom"))
+		}()
+		go func() {
+			defer wg.Done()
+			s.closeChannels()
+		}()
+		wg.Wait()
 	}
 }
 

@@ -48,6 +48,14 @@ type Session struct {
 	closeOnce sync.Once
 	writeMu   sync.Mutex
 
+	// pingWG tracks pingLoop so listen can wait for it before closing
+	// channels.
+	pingWG sync.WaitGroup
+
+	// channelsMu guards ErrorChan sends against closeChannels.
+	channelsMu     sync.Mutex
+	channelsClosed bool
+
 	readyChan chan struct{}
 	readyOnce sync.Once
 
@@ -134,8 +142,12 @@ func (s *ServerRef) OpenWebSocket(ctx context.Context) (*Session, error) {
 		server:                 s,
 	}
 
+	session.pingWG.Add(1)
 	go session.listen()
-	go session.pingLoop()
+	go func() {
+		defer session.pingWG.Done()
+		session.pingLoop()
+	}()
 
 	return session, nil
 }
@@ -266,6 +278,9 @@ func (s *Session) listen() {
 			close(s.done)
 		})
 		s.conn.Close()
+		// pingLoop may still call sendError; wait for it to exit before
+		// closing the channels.
+		s.pingWG.Wait()
 		s.closeChannels()
 	}()
 
@@ -315,8 +330,15 @@ func (s *Session) pingLoop() {
 }
 
 func (s *Session) closeChannels() {
-	// Called exactly once from listen() exit; routeMessage (same goroutine)
-	// sends no more after this. Each close is guarded so one double-close
+	s.channelsMu.Lock()
+	defer s.channelsMu.Unlock()
+	if s.channelsClosed {
+		return
+	}
+	s.channelsClosed = true
+
+	// Called from listen() exit; routeMessage (same goroutine) sends no more
+	// after this. Each close is guarded so one nil channel or double-close
 	// cannot skip the rest.
 	safeClose := func(closeFn func()) {
 		defer func() { _ = recover() }()
@@ -518,6 +540,14 @@ func (s *Session) Send(ctx context.Context, v any) error {
 		defer cancel()
 	}
 
+	// Fast-fail on a closed session: when done and readyChan are both closed,
+	// select picks a ready case pseudo-randomly and could bypass the check.
+	select {
+	case <-s.done:
+		return fmt.Errorf("cannot send message: session is closed (the server might be offline)")
+	default:
+	}
+
 	select {
 	case <-s.readyChan:
 	case <-s.done:
@@ -534,18 +564,33 @@ func (s *Session) Send(ctx context.Context, v any) error {
 		}
 	}
 
+	select {
+	case <-s.done:
+		return fmt.Errorf("cannot send message: session is closed (the server might be offline)")
+	default:
+	}
+
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+
+	// Close closes done before taking writeMu and sending the close frame;
+	// re-check under the lock so no frame is written after Close.
+	select {
+	case <-s.done:
+		return fmt.Errorf("cannot send message: session is closed (the server might be offline)")
+	default:
+	}
 
 	_ = s.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
 	return s.conn.WriteJSON(v)
 }
 
 func (s *Session) sendError(err error) {
-	// Sending on a closed channel panics, even inside select/default, and
-	// ErrorChan is closed by closeChannels while pingLoop may still send.
-	// Drop when closed; recover as a backstop for the check-then-send race.
-	defer func() { _ = recover() }()
+	s.channelsMu.Lock()
+	defer s.channelsMu.Unlock()
+	if s.channelsClosed {
+		return
+	}
 	select {
 	case <-s.done:
 		return
