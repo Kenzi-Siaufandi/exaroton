@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // AutoStartType selects which players can start a server automatically.
@@ -65,7 +66,7 @@ func (s *ServerRef) GetProperties(ctx context.Context) (*ServerProperties, error
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/options/properties", s.serverID)
+	path := fmt.Sprintf("servers/%s/options/properties", url.PathEscape(s.serverID))
 
 	var resp RawResponse[ServerProperties]
 
@@ -88,7 +89,7 @@ func (s *ServerRef) UpdateProperties(ctx context.Context, props ServerProperties
 		return nil, err
 	}
 
-	path := fmt.Sprintf("servers/%s/options/properties", s.serverID)
+	path := fmt.Sprintf("servers/%s/options/properties", url.PathEscape(s.serverID))
 
 	var resp RawResponse[ServerProperties]
 

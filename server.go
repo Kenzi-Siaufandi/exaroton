@@ -162,7 +162,7 @@ func (s *ServerRef) GetServer(ctx context.Context) (*Server, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s", s.serverID)
+	path := fmt.Sprintf("servers/%s", url.PathEscape(s.serverID))
 	var resp RawResponse[Server]
 
 	err := s.client.sendRequest(ctx, http.MethodGet, path, nil, &resp)
@@ -235,7 +235,7 @@ func (s *ServerRef) DeleteServer(ctx context.Context) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s", s.serverID)
+	path := fmt.Sprintf("servers/%s", url.PathEscape(s.serverID))
 	return s.client.sendEmptyRequest(ctx, http.MethodDelete, path, nil, "application/json")
 }
 
@@ -250,7 +250,7 @@ func (s *ServerRef) GetLogs(ctx context.Context) (*Logs, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/logs", s.serverID)
+	path := fmt.Sprintf("servers/%s/logs", url.PathEscape(s.serverID))
 	var resp RawResponse[Logs]
 
 	err := s.client.sendRequest(ctx, http.MethodGet, path, nil, &resp)
@@ -278,7 +278,7 @@ func (s *ServerRef) ShareLogs(ctx context.Context) (*ShareLogs, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/logs/share", s.serverID)
+	path := fmt.Sprintf("servers/%s/logs/share", url.PathEscape(s.serverID))
 	var resp RawResponse[ShareLogs]
 
 	err := s.client.sendRequest(ctx, http.MethodGet, path, nil, &resp)
@@ -334,7 +334,7 @@ func (s *ServerRef) GetRam(ctx context.Context) (int, error) {
 	if err := s.validate(); err != nil {
 		return 0, err
 	}
-	path := fmt.Sprintf("servers/%s/options/ram", s.serverID)
+	path := fmt.Sprintf("servers/%s/options/ram", url.PathEscape(s.serverID))
 	var resp RawResponse[Ram]
 
 	err := s.client.sendRequest(ctx, http.MethodGet, path, nil, &resp)
@@ -353,7 +353,7 @@ func (s *ServerRef) SetRam(ctx context.Context, gb int) (int, error) {
 	if err := validateRam(gb); err != nil {
 		return 0, err
 	}
-	path := fmt.Sprintf("servers/%s/options/ram", s.serverID)
+	path := fmt.Sprintf("servers/%s/options/ram", url.PathEscape(s.serverID))
 	var resp RawResponse[Ram]
 
 	err := s.client.sendRequest(ctx, http.MethodPost, path, &Ram{Ram: gb}, &resp)
@@ -374,7 +374,7 @@ func (s *ServerRef) GetMOTD(ctx context.Context) (string, error) {
 	if err := s.validate(); err != nil {
 		return "", err
 	}
-	path := fmt.Sprintf("servers/%s/options/motd", s.serverID)
+	path := fmt.Sprintf("servers/%s/options/motd", url.PathEscape(s.serverID))
 	var resp RawResponse[MOTD]
 
 	err := s.client.sendRequest(ctx, http.MethodGet, path, nil, &resp)
@@ -390,7 +390,7 @@ func (s *ServerRef) SetMOTD(ctx context.Context, motd string) (string, error) {
 	if err := s.validate(); err != nil {
 		return "", err
 	}
-	path := fmt.Sprintf("servers/%s/options/motd", s.serverID)
+	path := fmt.Sprintf("servers/%s/options/motd", url.PathEscape(s.serverID))
 	var resp RawResponse[MOTD]
 
 	motd = strings.ReplaceAll(motd, "&", "§")
@@ -423,7 +423,7 @@ func (s *ServerRef) Start(ctx context.Context, opts ...StartOption) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/start", s.serverID)
+	path := fmt.Sprintf("servers/%s/start", url.PathEscape(s.serverID))
 
 	config := &StartConfig{}
 	for _, opt := range opts {
@@ -447,7 +447,7 @@ func (s *ServerRef) Stop(ctx context.Context) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/stop", s.serverID)
+	path := fmt.Sprintf("servers/%s/stop", url.PathEscape(s.serverID))
 	return s.client.sendActionRequest(ctx, http.MethodGet, path, nil)
 }
 
@@ -456,7 +456,7 @@ func (s *ServerRef) Restart(ctx context.Context) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/restart", s.serverID)
+	path := fmt.Sprintf("servers/%s/restart", url.PathEscape(s.serverID))
 	return s.client.sendActionRequest(ctx, http.MethodGet, path, nil)
 }
 
@@ -470,7 +470,7 @@ func (s *ServerRef) ExecuteCommand(ctx context.Context, command string) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/command", s.serverID)
+	path := fmt.Sprintf("servers/%s/command", url.PathEscape(s.serverID))
 	return s.client.sendActionRequest(ctx, http.MethodPost, path, &Command{Command: command})
 }
 
@@ -485,7 +485,7 @@ func (s *ServerRef) ExtendWait(ctx context.Context, seconds int) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/extend-time", s.serverID)
+	path := fmt.Sprintf("servers/%s/extend-time", url.PathEscape(s.serverID))
 	var resp RawResponse[ExtendTime]
 
 	err := s.client.sendRequest(ctx, http.MethodPost, path, &ExtendTime{Time: seconds}, &resp)
@@ -523,7 +523,7 @@ func (s *ServerRef) GetAvailablePlayerLists(ctx context.Context) ([]string, erro
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/playerlists", s.serverID)
+	path := fmt.Sprintf("servers/%s/playerlists", url.PathEscape(s.serverID))
 	var resp RawResponse[[]string]
 
 	if err := s.client.sendRequest(ctx, http.MethodGet, path, nil, &resp); err != nil {
@@ -558,7 +558,7 @@ func (l *PlayerListRef) GetEntries(ctx context.Context) ([]string, error) {
 	if err := l.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/playerlists/%s/", l.serverID, url.PathEscape(l.listName))
+	path := fmt.Sprintf("servers/%s/playerlists/%s/", url.PathEscape(l.serverID), url.PathEscape(l.listName))
 
 	var resp RawResponse[[]string]
 
@@ -572,11 +572,14 @@ func (l *PlayerListRef) GetEntries(ctx context.Context) ([]string, error) {
 
 // Add appends entries to the player list.
 func (l *PlayerListRef) Add(ctx context.Context, entries ...string) error {
+	if err := l.validate(); err != nil {
+		return err
+	}
 	if len(entries) == 0 {
 		return errors.New("no entries provided")
 	}
 
-	path := fmt.Sprintf("servers/%s/playerlists/%s/", l.serverID, url.PathEscape(l.listName))
+	path := fmt.Sprintf("servers/%s/playerlists/%s/", url.PathEscape(l.serverID), url.PathEscape(l.listName))
 
 	body := map[string][]string{
 		"entries": entries,
@@ -587,11 +590,14 @@ func (l *PlayerListRef) Add(ctx context.Context, entries ...string) error {
 
 // Remove deletes entries from the player list.
 func (l *PlayerListRef) Remove(ctx context.Context, entries ...string) error {
+	if err := l.validate(); err != nil {
+		return err
+	}
 	if len(entries) == 0 {
 		return errors.New("no entries provided")
 	}
 
-	path := fmt.Sprintf("servers/%s/playerlists/%s/", l.serverID, url.PathEscape(l.listName))
+	path := fmt.Sprintf("servers/%s/playerlists/%s/", url.PathEscape(l.serverID), url.PathEscape(l.listName))
 
 	body := map[string][]string{
 		"entries": entries,
@@ -647,7 +653,7 @@ func (f *FileRef) Info(ctx context.Context) (*File, error) {
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/files/info/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/info/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	var resp RawResponse[File]
 
@@ -669,7 +675,7 @@ func (f *FileRef) Read(ctx context.Context) (*FileResponse, error) {
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/files/data/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/data/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	data, err := f.client.sendByteRequest(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
@@ -689,7 +695,7 @@ func (f *FileRef) Write(ctx context.Context, content []byte) error {
 		return errors.New("operation can't be performed on a directory")
 	}
 
-	path := fmt.Sprintf("servers/%s/files/data/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/data/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	return f.client.sendEmptyRequest(ctx, http.MethodPut, path, content, "application/octet-stream")
 }
@@ -699,7 +705,7 @@ func (f *FileRef) CreateDirectory(ctx context.Context) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/files/data/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/data/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	return f.client.sendEmptyRequest(ctx, http.MethodPut, path, nil, "inode/directory")
 }
@@ -709,7 +715,7 @@ func (f *FileRef) Delete(ctx context.Context) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/files/data/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/data/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	return f.client.sendEmptyRequest(ctx, http.MethodDelete, path, nil, "application/json")
 }
@@ -819,7 +825,7 @@ func (f *FileRef) Config(ctx context.Context) ([]Config, error) {
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/files/config/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/config/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	var resp RawResponse[[]Config]
 
@@ -850,7 +856,7 @@ func (f *FileRef) UpdateConfigValues(ctx context.Context, config map[string]any)
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/files/config/%s", f.serverID, escapeFilePath(f.path))
+	path := fmt.Sprintf("servers/%s/files/config/%s", url.PathEscape(f.serverID), escapeFilePath(f.path))
 
 	var resp RawResponse[[]Config]
 

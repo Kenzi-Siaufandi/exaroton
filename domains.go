@@ -71,7 +71,7 @@ func (s *ServerRef) GetDomains(ctx context.Context) ([]Domain, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/domains", s.serverID)
+	path := fmt.Sprintf("servers/%s/domains", url.PathEscape(s.serverID))
 
 	var resp RawResponse[[]Domain]
 
@@ -97,7 +97,7 @@ func (s *ServerRef) AddDomain(ctx context.Context, domain string) (*Domain, erro
 	if err := validateDomainName(domain); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/domains", s.serverID)
+	path := fmt.Sprintf("servers/%s/domains", url.PathEscape(s.serverID))
 
 	body := struct {
 		Domain string `json:"domain"`
@@ -121,7 +121,7 @@ func (s *ServerRef) GetDomain(ctx context.Context, domainID string) (*Domain, er
 	if err := validateDomainID(domainID); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/domains/%s", s.serverID, url.PathEscape(domainID))
+	path := fmt.Sprintf("servers/%s/domains/%s", url.PathEscape(s.serverID), url.PathEscape(domainID))
 
 	var resp RawResponse[Domain]
 
@@ -145,7 +145,7 @@ func (s *ServerRef) UpdateDomain(ctx context.Context, domainID string, opts Upda
 	if err := validateDomainUpdate(opts); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/domains/%s", s.serverID, url.PathEscape(domainID))
+	path := fmt.Sprintf("servers/%s/domains/%s", url.PathEscape(s.serverID), url.PathEscape(domainID))
 
 	var resp RawResponse[Domain]
 
@@ -165,7 +165,7 @@ func (s *ServerRef) DeleteDomain(ctx context.Context, domainID string) error {
 	if err := validateDomainID(domainID); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/domains/%s", s.serverID, url.PathEscape(domainID))
+	path := fmt.Sprintf("servers/%s/domains/%s", url.PathEscape(s.serverID), url.PathEscape(domainID))
 
 	return s.client.sendEmptyRequest(ctx, http.MethodDelete, path, nil, "application/json")
 }
@@ -181,7 +181,7 @@ func (s *ServerRef) CheckDomain(ctx context.Context, domainID string) (*Domain, 
 	if err := validateDomainID(domainID); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/domains/%s/check", s.serverID, url.PathEscape(domainID))
+	path := fmt.Sprintf("servers/%s/domains/%s/check", url.PathEscape(s.serverID), url.PathEscape(domainID))
 
 	var resp RawResponse[Domain]
 

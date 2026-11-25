@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // RegionInfo describes a region servers can be located in.
@@ -48,7 +49,7 @@ func (s *ServerRef) TransferServer(ctx context.Context, region Region) (*Server,
 		return nil, err
 	}
 
-	path := fmt.Sprintf("servers/%s/transfer", s.serverID)
+	path := fmt.Sprintf("servers/%s/transfer", url.PathEscape(s.serverID))
 	body := struct {
 		Region Region `json:"region"`
 	}{Region: region}

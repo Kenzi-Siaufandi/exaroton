@@ -155,7 +155,7 @@ func (s *ServerRef) GetBackups(ctx context.Context, page int) (*BackupPage, erro
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backups", s.serverID)
+	path := fmt.Sprintf("servers/%s/backups", url.PathEscape(s.serverID))
 
 	var resp RawResponse[BackupPage]
 
@@ -181,7 +181,7 @@ func (s *ServerRef) CreateBackup(ctx context.Context, opts *CreateBackupOptions)
 		}
 	}
 
-	path := fmt.Sprintf("servers/%s/backups", s.serverID)
+	path := fmt.Sprintf("servers/%s/backups", url.PathEscape(s.serverID))
 
 	var body any
 	if opts != nil {
@@ -206,7 +206,7 @@ func (s *ServerRef) GetBackup(ctx context.Context, backupID string) (*Backup, er
 	if err := validateBackupID(backupID); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backups/%s", s.serverID, url.PathEscape(backupID))
+	path := fmt.Sprintf("servers/%s/backups/%s", url.PathEscape(s.serverID), url.PathEscape(backupID))
 
 	var resp RawResponse[Backup]
 
@@ -230,7 +230,7 @@ func (s *ServerRef) RenameBackup(ctx context.Context, backupID string, name stri
 	if err := validateBackupName(name); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backups/%s", s.serverID, url.PathEscape(backupID))
+	path := fmt.Sprintf("servers/%s/backups/%s", url.PathEscape(s.serverID), url.PathEscape(backupID))
 
 	body := struct {
 		Name string `json:"name"`
@@ -254,7 +254,7 @@ func (s *ServerRef) DeleteBackup(ctx context.Context, backupID string) error {
 	if err := validateBackupID(backupID); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/backups/%s", s.serverID, url.PathEscape(backupID))
+	path := fmt.Sprintf("servers/%s/backups/%s", url.PathEscape(s.serverID), url.PathEscape(backupID))
 
 	return s.client.sendEmptyRequest(ctx, http.MethodDelete, path, nil, "application/json")
 }
@@ -271,7 +271,7 @@ func (s *ServerRef) RestoreBackup(ctx context.Context, backupID string) (*Backup
 	if err := validateBackupID(backupID); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backups/%s/restore", s.serverID, url.PathEscape(backupID))
+	path := fmt.Sprintf("servers/%s/backups/%s/restore", url.PathEscape(s.serverID), url.PathEscape(backupID))
 
 	var resp RawResponse[Backup]
 
@@ -289,7 +289,7 @@ func (s *ServerRef) GetBackupAccounts(ctx context.Context) ([]BackupAccount, err
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backup-accounts", s.serverID)
+	path := fmt.Sprintf("servers/%s/backup-accounts", url.PathEscape(s.serverID))
 
 	var resp RawResponse[[]BackupAccount]
 
@@ -309,7 +309,7 @@ func (s *ServerRef) GetBackupSettings(ctx context.Context) (*BackupSettings, err
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backup-settings", s.serverID)
+	path := fmt.Sprintf("servers/%s/backup-settings", url.PathEscape(s.serverID))
 
 	var resp RawResponse[BackupSettings]
 
@@ -331,7 +331,7 @@ func (s *ServerRef) UpdateBackupSettings(ctx context.Context, opts UpdateBackupS
 	if err := validateUpdateBackupSettings(opts); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/backup-settings", s.serverID)
+	path := fmt.Sprintf("servers/%s/backup-settings", url.PathEscape(s.serverID))
 
 	var resp RawResponse[BackupSettings]
 

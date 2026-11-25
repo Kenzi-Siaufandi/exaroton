@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // Account describes the API account.
@@ -112,7 +113,7 @@ func (c *CreditRef) GetPool(ctx context.Context) (*CreditPool, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("billing/pools/%s", c.poolID)
+	path := fmt.Sprintf("billing/pools/%s", url.PathEscape(c.poolID))
 
 	var resp RawResponse[CreditPool]
 
@@ -141,7 +142,7 @@ func (c *CreditRef) GetPoolMembers(ctx context.Context) ([]Member, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("billing/pools/%s/members", c.poolID)
+	path := fmt.Sprintf("billing/pools/%s/members", url.PathEscape(c.poolID))
 
 	var resp RawResponse[[]Member]
 
@@ -161,7 +162,7 @@ func (c *CreditRef) GetPoolServers(ctx context.Context) ([]Server, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("billing/pools/%s/servers", c.poolID)
+	path := fmt.Sprintf("billing/pools/%s/servers", url.PathEscape(c.poolID))
 
 	var resp RawResponse[[]Server]
 

@@ -64,7 +64,7 @@ func (s *ServerRef) GetSoftwareDetails(ctx context.Context, softwareID string) (
 		return nil, err
 	}
 
-	path := fmt.Sprintf("servers/%s/software/%s", s.serverID, url.PathEscape(softwareID))
+	path := fmt.Sprintf("servers/%s/software/%s", url.PathEscape(s.serverID), url.PathEscape(softwareID))
 
 	var resp RawResponse[SoftwareDetails]
 
@@ -109,7 +109,7 @@ func (s *ServerRef) InstallSoftware(ctx context.Context, softwareID string, opts
 		opt(config)
 	}
 
-	path := fmt.Sprintf("servers/%s/software/%s", s.serverID, url.PathEscape(softwareID))
+	path := fmt.Sprintf("servers/%s/software/%s", url.PathEscape(s.serverID), url.PathEscape(softwareID))
 
 	var body any
 	if config.reinstall {

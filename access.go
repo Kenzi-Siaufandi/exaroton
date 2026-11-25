@@ -60,7 +60,7 @@ func (s *ServerRef) GetAccessList(ctx context.Context) ([]Access, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/access", s.serverID)
+	path := fmt.Sprintf("servers/%s/access", url.PathEscape(s.serverID))
 
 	var resp RawResponse[[]Access]
 
@@ -89,7 +89,7 @@ func (s *ServerRef) ShareServer(ctx context.Context, username string, permission
 	if err := validatePermissions(permissions); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/access", s.serverID)
+	path := fmt.Sprintf("servers/%s/access", url.PathEscape(s.serverID))
 
 	body := struct {
 		Username    string       `json:"username"`
@@ -117,7 +117,7 @@ func (s *ServerRef) GetAccess(ctx context.Context, accessID string) (*Access, er
 	if err := validateAccessID(accessID); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/access/%s", s.serverID, url.PathEscape(accessID))
+	path := fmt.Sprintf("servers/%s/access/%s", url.PathEscape(s.serverID), url.PathEscape(accessID))
 
 	var resp RawResponse[Access]
 
@@ -144,7 +144,7 @@ func (s *ServerRef) UpdateAccess(ctx context.Context, accessID string, permissio
 	if permissions == nil {
 		permissions = []Permission{}
 	}
-	path := fmt.Sprintf("servers/%s/access/%s", s.serverID, url.PathEscape(accessID))
+	path := fmt.Sprintf("servers/%s/access/%s", url.PathEscape(s.serverID), url.PathEscape(accessID))
 
 	body := struct {
 		Permissions []Permission `json:"permissions"`
@@ -168,7 +168,7 @@ func (s *ServerRef) RemoveAccess(ctx context.Context, accessID string) error {
 	if err := validateAccessID(accessID); err != nil {
 		return err
 	}
-	path := fmt.Sprintf("servers/%s/access/%s", s.serverID, url.PathEscape(accessID))
+	path := fmt.Sprintf("servers/%s/access/%s", url.PathEscape(s.serverID), url.PathEscape(accessID))
 
 	return s.client.sendEmptyRequest(ctx, http.MethodDelete, path, nil, "application/json")
 }

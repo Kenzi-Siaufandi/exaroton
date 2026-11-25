@@ -3,6 +3,7 @@ package exaroton
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Validation constraints mirror the API so invalid requests
@@ -37,23 +38,46 @@ const (
 	maxDomainPort = 65535
 )
 
-func validateServerID(id string) error {
+// validateSpecID validates a 16-character API ID. Spec IDs are ASCII
+// alphanumeric; restricting them also keeps them safe as URL path segments.
+func validateSpecID(kind, id string) error {
 	if len(id) != specIDLength {
-		return fmt.Errorf("invalid server ID %q: must be %d characters", id, specIDLength)
+		return fmt.Errorf("invalid %s ID %q: must be %d characters", kind, id, specIDLength)
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		return fmt.Errorf("invalid %s ID %q: must contain only ASCII letters and digits", kind, id)
 	}
 	return nil
+}
+
+func validateServerID(id string) error {
+	return validateSpecID("server", id)
 }
 
 func validatePoolID(id string) error {
-	if len(id) != specIDLength {
-		return fmt.Errorf("invalid credit pool ID %q: must be %d characters", id, specIDLength)
-	}
-	return nil
+	return validateSpecID("credit pool", id)
 }
 
 func validateSoftwareID(id string) error {
-	if len(id) != specIDLength {
-		return fmt.Errorf("invalid software ID %q: must be %d characters", id, specIDLength)
+	return validateSpecID("software", id)
+}
+
+// validatePathSegment rejects values that could escape their URL path segment
+// or inject query/fragment syntax. url.PathEscape does not escape "." or "..",
+// so dots are rejected too.
+func validatePathSegment(value, label string) error {
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("invalid %s: must not be empty", label)
+	}
+	if strings.IndexFunc(value, unicode.IsSpace) >= 0 {
+		return fmt.Errorf("invalid %s %q: must not contain whitespace", label, value)
+	}
+	if strings.ContainsAny(value, `/\?#.`) {
+		return fmt.Errorf("invalid %s %q: must not contain path or query characters", label, value)
 	}
 	return nil
 }
@@ -151,10 +175,7 @@ func validateAutoUpdateMode(mode AutoUpdateMode) error {
 }
 
 func validateBackupID(id string) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("invalid backup ID: must not be empty")
-	}
-	return nil
+	return validatePathSegment(id, "backup ID")
 }
 
 func validateBackupName(name string) error {
@@ -192,10 +213,7 @@ func validateUpdateBackupSettings(opts UpdateBackupSettingsOptions) error {
 }
 
 func validateDomainID(id string) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("invalid domain ID: must not be empty")
-	}
-	return nil
+	return validatePathSegment(id, "domain ID")
 }
 
 func validateDomainName(domain string) error {
@@ -239,10 +257,7 @@ func validateDomainUpdate(opts UpdateDomainOptions) error {
 }
 
 func validateAccessID(id string) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("invalid access ID: must not be empty")
-	}
-	return nil
+	return validatePathSegment(id, "access ID")
 }
 
 func validateAccessUsername(username string) error {
@@ -298,8 +313,5 @@ func (l *PlayerListRef) validate() error {
 	if err := validateServerID(l.serverID); err != nil {
 		return err
 	}
-	if l.listName == "" {
-		return fmt.Errorf("invalid player list name: must not be empty")
-	}
-	return nil
+	return validatePathSegment(l.listName, "player list name")
 }

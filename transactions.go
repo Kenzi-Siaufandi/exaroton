@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // Transaction describes a credit transaction.
@@ -83,7 +84,7 @@ func (s *ServerRef) GetTransactions(ctx context.Context, page int) (*Transaction
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("servers/%s/transactions", s.serverID)
+	path := fmt.Sprintf("servers/%s/transactions", url.PathEscape(s.serverID))
 
 	var resp RawResponse[TransactionPage]
 
@@ -101,7 +102,7 @@ func (c *CreditRef) GetTransactions(ctx context.Context, page int) (*Transaction
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("billing/pools/%s/transactions", c.poolID)
+	path := fmt.Sprintf("billing/pools/%s/transactions", url.PathEscape(c.poolID))
 
 	var resp RawResponse[TransactionPage]
 
