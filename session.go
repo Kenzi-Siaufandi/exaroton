@@ -104,6 +104,9 @@ type wsHeapPayload struct {
 
 // OpenWebSocket opens a new websocket session to the server.
 func (s *ServerRef) OpenWebSocket(ctx context.Context) (*Session, error) {
+	if err := s.validate(); err != nil {
+		return nil, err
+	}
 	wsURL, err := s.websocketURL()
 	if err != nil {
 		return nil, err
